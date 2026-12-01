@@ -20,7 +20,8 @@
     },
     "scripts": {
         "deploy": "bun deploy.js",
-        "start": "bun index.js"
+        "start": "bun --watch index.js",
+        "start:prod": "bun index.js"
     },
     "devDependencies": {
         "@types/bun": "^1.3.14"

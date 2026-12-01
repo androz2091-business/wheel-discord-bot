@@ -508,6 +508,17 @@ const
                 this.itemToBeDeleted = undefined;
                 await this.reloadSchedule();
             },
+            runItem: async function(item){
+                await this.apiClient.post(`/schedule/${item.id}/run`);
+                this.emitter.emit(
+                    'toast',
+                    {
+                        body: 'Wheel spin started',
+                        type: 'success'
+                    }
+                );
+                await this.reloadSchedule();
+            },
             closeItemEdit: async function(editedData){
                 if(editedData){
                     if(this.editingItem.id)
@@ -587,6 +598,13 @@ const
                                     class="Main__schedule__item__actions"
                                 >
                                     <span class="Main__schedule__item__actions__buttons">
+                                        <button
+                                            class="btn btn-secondary"
+                                            aria-label="Run"
+                                            @click="runItem(item)"
+                                        ><i
+                                            class="ph ph-play"
+                                        ></i></button>
                                         <button
                                             class="btn btn-secondary"
                                             aria-label="Edit"

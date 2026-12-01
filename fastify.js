@@ -8,7 +8,8 @@ export const initFastify = async ({
     apiKey,
     port,
     getData,
-    setData
+    setData,
+    runItem
 }) => {
     const fastify = createFastify();
     fastify.register(fastifyCors);
@@ -68,6 +69,16 @@ export const initFastify = async ({
             Object.assign(schedule[itemIndex], request.body);
             await setData({ schedule });
             reply.code(204).send();
+        }
+    );
+    fastify.post(
+        '/api/schedule/:id/run',
+        async (
+            request,
+            reply
+        ) => {
+            const isRun = await runItem(request.params.id);
+            reply.code(isRun ? 204 : 404).send();
         }
     );
     fastify.delete(

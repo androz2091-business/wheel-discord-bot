@@ -535,7 +535,15 @@ if(process.env.FASTIFY_PORT && process.env.FASTIFY_API_KEY){
         apiKey: process.env.FASTIFY_API_KEY,
         port: process.env.FASTIFY_PORT,
         getData: () => JSON.parse(JSON.stringify(data)),
-        setData
+        setData,
+        runItem: async id => {
+            const item = data.schedule.find(item => item.id === id);
+            if(!item) return false;
+            item.lastRunStartTimestamp = dayjs().valueOf();
+            item.lastRunMessageId = (await client.channels.cache.get(process.env.DISCORD_CHANNEL_ID).send(item.messageContent)).id;
+            await setData();
+            return true;
+        }
     });
     console.log(`Fastify server listening to http://localhost:${process.env.FASTIFY_PORT}`);
 }

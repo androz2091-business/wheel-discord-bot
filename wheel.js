@@ -167,9 +167,6 @@ module.exports.createGIF = async (
     const canvas = createCanvas(500, 500);
     const ctx = canvas.getContext("2d");
 
-    ctx.fillStyle = backgroundColor;
-    ctx.fillRect(0, 0, 500, 500);
-
     const centerX = canvas.width / 2;
     const centerY = canvas.height / 2;
 
@@ -185,6 +182,10 @@ module.exports.createGIF = async (
     const pointer = await loadImage(pointerSource);
 
     const drawWheel = async (angleInDegree, i) => {
+
+        // Repaint the background, otherwise anti-aliased edges outside the wheel (footer, pointer) build up on every frame
+        ctx.fillStyle = backgroundColor;
+        ctx.fillRect(0, 0, 500, 500);
 
         ctx.save();
         ctx.translate(centerX, centerY);

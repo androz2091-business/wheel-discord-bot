@@ -9,6 +9,10 @@ import dayjsDuration from 'dayjs/plugin/duration';
 import dayjsUtc from 'dayjs/plugin/utc';
 import dayjsTimezone from 'dayjs/plugin/timezone';
 
+import {
+    styleSchema,
+    getRenderStyle
+} from './styles.js';
 import { createGIF } from './wheel.js';
 import { initFastify } from './fastify.js';
 
@@ -73,10 +77,18 @@ const
                             duration: durationSchema.allow(null).default(null),
                             interval: durationSchema.allow(null).default(null),
                             messageContent: Joi.string().required(),
-                            lastRunMessageId: Joi.string().allow(null).default(null)
+                            lastRunMessageId: Joi.string().allow(null).default(null),
+                            styleId: Joi
+                                .string()
+                                .uuid({
+                                    version: 'uuidv7'
+                                })
+                                .allow(null)
+                                .default(null)
                         })
                     )
-                    .required()
+                    .required(),
+                styles: Joi.array().items(styleSchema).default([])
             })
             .validateAsync(data);
     },
@@ -89,7 +101,8 @@ const
         }
         catch {
             return {
-                schedule: []
+                schedule: [],
+                styles: []
             };
         }
     })(),
@@ -497,7 +510,10 @@ console.log('I am ready!');
                     gif
                 ] = await Promise.all([
                     message.reply(`Generating wheel with ${options.length} options...`),
-                    createGIF(options)
+                    createGIF(
+                        options,
+                        getRenderStyle(data.styles.find(style => style.id === item.styleId))
+                    )
                 ]);
                 await winnerMessage.edit({
                     content: `The winner is **${winnerOption.label}**!`,
@@ -536,6 +552,14 @@ if(process.env.FASTIFY_PORT && process.env.FASTIFY_API_KEY){
         port: process.env.FASTIFY_PORT,
         getData: () => JSON.parse(JSON.stringify(data)),
         setData,
+        previewStyle: renderStyle => createGIF(
+            ['Alice', 'Bob', 'Carol', 'Dave', 'Erin', 'Frank', 'Grace', 'Heidi'].map((label, idx) => ({
+                label,
+                color: getColorByIndex(idx),
+                winner: idx === 4
+            })),
+            renderStyle
+        ),
         runItem: async id => {
             const item = data.schedule.find(item => item.id === id);
             if(!item) return false;

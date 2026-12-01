@@ -136,3 +136,140 @@
     align-items: center;
     column-gap: 0.25rem;
 }
+
+.StylePopup {
+    overflow-y: auto;
+}
+
+.StylePopup__loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.StylePopup__body {
+    display: grid;
+    grid-template-columns: 14rem 1fr;
+    gap: 1rem;
+    min-height: 30rem;
+}
+
+.StylePopup__list {
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.5rem;
+}
+
+.StylePopup__list__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 0.5rem;
+}
+
+.StylePopup__list__item__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.StylePopup__editor {
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.5rem;
+    min-width: 0;
+}
+
+.StylePopup__editor__header,
+.StylePopup__editor__footer {
+    display: flex;
+    align-items: center;
+    column-gap: 0.5rem;
+}
+
+.StylePopup__editor__header {
+    justify-content: space-between;
+}
+
+.StylePopup__editor__footer {
+    margin-top: auto;
+    padding-top: 0.5rem;
+}
+
+.StylePopup__editor__footer__message {
+    flex: 1;
+}
+
+.StylePopup__colors {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.StylePopup__colors__color {
+    display: flex;
+    align-items: center;
+    column-gap: 0.25rem;
+}
+
+.StylePopup__images {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+}
+
+.StylePopup__image {
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.25rem;
+}
+
+.StylePopup__image__preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 7rem;
+    overflow: hidden;
+    border: var(--bs-border-width) solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    background-color: #555;
+    background-image: conic-gradient(#666 25%, transparent 0 50%, #666 0 75%, transparent 0);
+    background-size: 16px 16px;
+}
+
+.StylePopup__image__preview img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.StylePopup__image__actions {
+    display: flex;
+    column-gap: 0.5rem;
+}
+
+.StylePopup__nested {
+    z-index: 1060;
+}
+
+.StylePopup__nested--preview {
+    --bs-modal-width: 548px;
+}
+
+.StylePopup__preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.StylePopup__preview img {
+    width: 100%;
+}
+
+@media (max-width: 768px) {
+    .StylePopup__body,
+    .StylePopup__images {
+        grid-template-columns: 1fr;
+    }
+}

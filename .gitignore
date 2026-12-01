@@ -11,3 +11,4 @@ node_modules
 # Data
 data.json
 data.bak.json
+styles/

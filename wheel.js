@@ -13,12 +13,24 @@ registerFont(join(__dirname, "assets", "Poppins", "Poppins-Regular.ttf"), {
     family: "PoppinsReg",
 });
 
-const createClickImage = async () => {
+const
+    DEFAULT_FOOTER_TEXT = 'mydiscordchat.com',
+    DEFAULT_CENTER_ICON_PATH = join(__dirname, 'assets', 'logo.png'),
+    DEFAULT_POINTER_PATH = join(__dirname, 'assets', 'pointer.png'),
+    DEFAULT_INITIAL_FRAME_PATH = join(__dirname, 'assets', 'first-frame.png');
+
+// Image sources can be file paths or buffers
+const createClickImage = async (
+    initialFrameSource = DEFAULT_INITIAL_FRAME_PATH,
+    backgroundColor = '#000000'
+) => {
     const canvas = createCanvas(500, 500);
     const ctx = canvas.getContext("2d");
 
-    const image = await loadImage(join(__dirname, "assets", "first-frame.png"));
+    const image = await loadImage(initialFrameSource);
 
+    ctx.fillStyle = backgroundColor;
+    ctx.fillRect(0, 0, 500, 500);
     ctx.drawImage(image, 0, 0, 500, 500);
 
     return ctx;
@@ -26,7 +38,9 @@ const createClickImage = async () => {
 
 module.exports.createSpinWheel = async (
     data,
-    returnCanvas
+    returnCanvas,
+    centerIconSource = DEFAULT_CENTER_ICON_PATH,
+    backgroundColor = '#000000'
 ) => {
     const canvas = createCanvas(500, 500);
     const ctx = canvas.getContext("2d");
@@ -38,10 +52,10 @@ module.exports.createSpinWheel = async (
     // Draw the circle
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI, false);
-    ctx.fillStyle = "black";
+    ctx.fillStyle = backgroundColor;
     ctx.fill();
     ctx.lineWidth = 10;
-    ctx.strokeStyle = "black";
+    ctx.strokeStyle = backgroundColor;
     ctx.stroke();
 
     // this is the angle for each item
@@ -110,16 +124,14 @@ module.exports.createSpinWheel = async (
     ctx.beginPath();
     ctx.moveTo(centerX, centerY);
     ctx.arc(centerX, centerY, 50, 0, 2 * Math.PI, false);
-    ctx.fillStyle = "black";
+    ctx.fillStyle = backgroundColor;
     ctx.fill();
 
     // Draw the play button
-    const playbutton = await loadImage(
-        join(__dirname, "assets", "logo.png")
-    );
+    const playbutton = await loadImage(centerIconSource);
     ctx.drawImage(playbutton, centerX - 35, centerY - 35, 70, 70);
     ctx.lineWidth = 0;
-    ctx.strokeStyle = "black";
+    ctx.strokeStyle = backgroundColor;
     ctx.beginPath();
     ctx.arc(centerX, centerY, 50, 0, 2 * Math.PI, false);
     ctx.stroke();
@@ -129,7 +141,19 @@ module.exports.createSpinWheel = async (
     return canvas.toBuffer("image/png");
 };
 
-module.exports.createGIF = async (data) => {
+module.exports.createGIF = async (
+    data,
+    {
+        colors,
+        backgroundColor = '#000000',
+        footerText = DEFAULT_FOOTER_TEXT,
+        centerIconSource = DEFAULT_CENTER_ICON_PATH,
+        pointerSource = DEFAULT_POINTER_PATH,
+        initialFrameSource = DEFAULT_INITIAL_FRAME_PATH
+    } = {}
+) => {
+
+    if (colors?.length) data = data.map((item, index) => ({ ...item, color: colors[index % colors.length] }));
 
     let winnerIndex = data.findIndex((i) => i.winner);
     const winner = data[winnerIndex];
@@ -138,12 +162,12 @@ module.exports.createGIF = async (data) => {
 
     const items = [winner, ...itemsAfterWinner, ...itemsBeforeWinner];
 
-    const spinwheel = await module.exports.createSpinWheel(items, true);
+    const spinwheel = await module.exports.createSpinWheel(items, true, centerIconSource, backgroundColor);
 
     const canvas = createCanvas(500, 500);
     const ctx = canvas.getContext("2d");
 
-    ctx.fillStyle = "black";
+    ctx.fillStyle = backgroundColor;
     ctx.fillRect(0, 0, 500, 500);
 
     const centerX = canvas.width / 2;
@@ -157,12 +181,8 @@ module.exports.createGIF = async (data) => {
 
     encoder.setFrameRate(60);
 
-    const playbutton = await loadImage(
-        join(__dirname, "assets", "logo.png")
-    );
-    const pointer = await loadImage(
-        join(__dirname, "assets", "pointer.png")
-    );
+    const playbutton = await loadImage(centerIconSource);
+    const pointer = await loadImage(pointerSource);
 
     const drawWheel = async (angleInDegree, i) => {
 
@@ -176,24 +196,28 @@ module.exports.createGIF = async (data) => {
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
         ctx.arc(centerX, centerY, 50, 0, 2 * Math.PI, false);
-        ctx.fillStyle = "black";
+        ctx.fillStyle = backgroundColor;
         ctx.fill();
 
         // Draw the play button
-        const playbutton = await loadImage(
-            join(__dirname, "assets", "logo.png")
-        );
         ctx.drawImage(playbutton, centerX - 35, centerY - 35, 70, 70);
         ctx.lineWidth = 0;
-        ctx.strokeStyle = "black";
+        ctx.strokeStyle = backgroundColor;
         ctx.beginPath();
         ctx.arc(centerX, centerY, 50, 0, 2 * Math.PI, false);
         ctx.stroke();
 
-        // write text at bottom right
-        ctx.font = '20px PoppinsReg';
-        ctx.fillStyle = "white";
-        ctx.fillText("mydiscordchat.com", 290, 480);
+        // write text at bottom right, shrinking it until it fits
+        if (footerText) {
+            ctx.font = '20px PoppinsReg';
+            ctx.fillStyle = "white";
+            let footerWidth = ctx.measureText(footerText).width;
+            while (footerWidth > 460 && parseInt(ctx.font) > 6) {
+                ctx.font = `${parseInt(ctx.font) - 1}px PoppinsReg`;
+                footerWidth = ctx.measureText(footerText).width;
+            }
+            ctx.fillText(footerText, Math.min(290, 495 - footerWidth), 480);
+        }
 
         // Draw the pointer
         ctx.save();
@@ -239,7 +263,7 @@ module.exports.createGIF = async (data) => {
         rotation++;
     }
     encoder.addFrame(ctx);
-    encoder.addFrame(await createClickImage());
+    encoder.addFrame(await createClickImage(initialFrameSource, backgroundColor));
 
     encoder.finish();
     const buffer = encoder.out.getData();

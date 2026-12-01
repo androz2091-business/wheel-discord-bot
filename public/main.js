@@ -27,6 +27,70 @@ Sentry.init({
 });
 
 const
+    IMAGE_FIELDS = [
+        {
+            kind: 'centerIcon',
+            flag: 'hasCenterIcon',
+            label: 'Center icon',
+            hint: 'Shown in the middle of the wheel.'
+        },
+        {
+            kind: 'pointer',
+            flag: 'hasPointer',
+            label: 'Arrow',
+            hint: 'Points at the winner, on the right of the wheel.'
+        },
+        {
+            kind: 'initialFrame',
+            flag: 'hasInitialFrame',
+            label: 'Initial frame',
+            hint: 'Shown before the wheel spins. Use a 500 × 500 px image.'
+        }
+    ],
+    ACCEPTED_IMAGE_TYPES = [
+        'image/png',
+        'image/jpeg',
+        'image/gif',
+        'image/webp'
+    ],
+    MAX_IMAGE_SIZE = 10 * 1024 * 1024,
+    MAX_COLORS = 20,
+    createStyleDraft = style => ({
+        id: style?.id,
+        name: style?.name ?? '',
+        colors: [...style?.colors ?? ['#524135', '#8c643c', '#a07955', '#c49c6c', '#bc966c']],
+        backgroundColor: style?.backgroundColor ?? '#000000',
+        footerText: style?.footerText ?? 'mydiscordchat.com',
+        images: Object.fromEntries(
+            IMAGE_FIELDS.map(({ kind, flag }) => [
+                kind,
+                {
+                    isStored: !!style?.[flag],
+                    isReset: false,
+                    file: undefined,
+                    url: undefined
+                }
+            ])
+        )
+    }),
+    getDraftFields = ({
+        name,
+        colors,
+        backgroundColor,
+        footerText
+    }) => ({
+        name,
+        colors,
+        backgroundColor,
+        footerText
+    }),
+    readFileAsBase64 = file => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+    }),
+    getErrorMessage = reason => reason.response?.data?.message || reason.message || 'Unknown error',
     durationInput = defineComponent({
         props: [
             'modelValue',
@@ -475,20 +539,661 @@ const
             </fieldset></form></div></div></div>
         `
     }),
+    StylePopup = defineComponent({
+        props: [
+            'item',
+            'close',
+            'setItemStyleId',
+            'onStyleDeleted'
+        ],
+        data: () => ({
+            isLoading: true,
+            isSaving: false,
+            isPreviewing: false,
+            isPreviewShown: false,
+            isDeletionConfirmationShown: false,
+            styles: [],
+            selectedId: undefined,
+            draft: undefined,
+            draftSnapshot: undefined,
+            pendingAction: undefined,
+            defaultImageUrls: {},
+            previewUrl: undefined
+        }),
+        computed: {
+            imageFields: () => IMAGE_FIELDS,
+            acceptedImageTypes: () => ACCEPTED_IMAGE_TYPES.join(','),
+            maxColors: () => MAX_COLORS,
+            isDirty: function () {
+                return !!this.draft
+                    && (
+                        JSON.stringify(getDraftFields(this.draft)) !== this.draftSnapshot
+                        || Object.values(this.draft.images).some(({ file, isReset }) => file || isReset)
+                    );
+            }
+        },
+        methods: {
+            isInUse: function (id) {
+                const isStyleFound = this.styles.some(style => style.id === this.item.styleId);
+                return id === 'default' ? !isStyleFound : id === this.item.styleId;
+            },
+            loadStyles: async function () {
+                this.styles = (await this.apiClient('/styles')).data;
+            },
+            fetchImageUrl: async function (styleId, kind) {
+                const { data } = await this.apiClient.get(
+                    `/styles/${styleId}/images/${kind}`,
+                    { responseType: 'blob' }
+                );
+                return URL.createObjectURL(data);
+            },
+            revokeUrls: function () {
+                for(const { url } of Object.values(this.draft?.images ?? {}))
+                    if(url) URL.revokeObjectURL(url);
+                this.closePreview();
+            },
+            // Runs the action right away, or after the user agrees to discard the unsaved changes
+            guard: function (action) {
+                if(this.isDirty)
+                    this.pendingAction = action;
+                else
+                    action();
+            },
+            confirmPendingAction: function () {
+                const action = this.pendingAction;
+                this.pendingAction = undefined;
+                action();
+            },
+            requestSelect: function (id) {
+                if(id !== this.selectedId)
+                    this.guard(() => this.select(id));
+            },
+            requestNew: function () {
+                this.guard(this.startNew);
+            },
+            requestClose: function () {
+                this.guard(this.close);
+            },
+            select: async function (id) {
+                this.revokeUrls();
+                this.isDeletionConfirmationShown = false;
+                this.selectedId = id;
+                const style = this.styles.find(style => style.id === id);
+                this.draft = style && createStyleDraft(style);
+                const { draft } = this;
+                this.draftSnapshot = draft && JSON.stringify(getDraftFields(draft));
+                if(!draft) return;
+                await Promise.all(
+                    IMAGE_FIELDS
+                        .filter(({ kind }) => draft.images[kind].isStored)
+                        .map(async ({ kind }) => {
+                            const url = await this.fetchImageUrl(draft.id, kind);
+                            if(this.draft === draft)
+                                draft.images[kind].url = url;
+                            else
+                                URL.revokeObjectURL(url);
+                        })
+                );
+            },
+            startNew: function () {
+                this.revokeUrls();
+                this.isDeletionConfirmationShown = false;
+                this.selectedId = 'new';
+                this.draft = createStyleDraft();
+                this.draftSnapshot = JSON.stringify(getDraftFields(this.draft));
+            },
+            onFileChange: function (kind, event) {
+                const [file] = event.target.files;
+                event.target.value = '';
+                if(!file) return;
+                if(!ACCEPTED_IMAGE_TYPES.includes(file.type))
+                    return emitter.emit('toast', { body: 'Unsupported image type', type: 'danger' });
+                if(file.size > MAX_IMAGE_SIZE)
+                    return emitter.emit('toast', { body: 'Image is too large (10 MB max)', type: 'danger' });
+                const image = this.draft.images[kind];
+                if(image.url) URL.revokeObjectURL(image.url);
+                Object.assign(image, {
+                    file,
+                    isReset: false,
+                    url: URL.createObjectURL(file)
+                });
+            },
+            resetImage: function (kind) {
+                const image = this.draft.images[kind];
+                if(image.url) URL.revokeObjectURL(image.url);
+                Object.assign(image, {
+                    file: undefined,
+                    isReset: image.isStored,
+                    url: undefined
+                });
+            },
+            addColor: function () {
+                this.draft.colors.push('#888888');
+            },
+            removeColor: function (index) {
+                this.draft.colors.splice(index, 1);
+            },
+            save: async function () {
+                this.isSaving = true;
+                const
+                    { draft } = this,
+                    body = {
+                        name: draft.name,
+                        colors: draft.colors,
+                        backgroundColor: draft.backgroundColor,
+                        footerText: draft.footerText
+                    },
+                    [{ value: response, reason }] = await Promise.allSettled([
+                        draft.id
+                            ? this.apiClient.patch(`/styles/${draft.id}`, body)
+                            : this.apiClient.post('/styles', body)
+                    ]);
+                if(reason){
+                    this.isSaving = false;
+                    return emitter.emit('toast', { body: getErrorMessage(reason), type: 'danger' });
+                }
+                const
+                    styleId = response.data.id,
+                    imageErrors = [];
+                // Images are sent one after the other, the server updates the style's image flags on each request
+                for(const { kind, label } of IMAGE_FIELDS){
+                    const image = draft.images[kind];
+                    const [{ reason }] = await Promise.allSettled([
+                        image.file ? this.apiClient.put(
+                            `/styles/${styleId}/images/${kind}`,
+                            image.file,
+                            { headers: { 'Content-Type': image.file.type } }
+                        )
+                        : image.isReset ? this.apiClient.delete(`/styles/${styleId}/images/${kind}`)
+                                        : undefined
+                    ]);
+                    if(reason)
+                        imageErrors.push(`${label}: ${getErrorMessage(reason)}`);
+                }
+                await this.loadStyles();
+                await this.select(styleId);
+                this.isSaving = false;
+                if(imageErrors.length)
+                    emitter.emit('toast', { body: `Style saved, but some images were not: ${imageErrors.join(', ')}`, type: 'danger' });
+                else
+                    emitter.emit('toast', { body: 'Style saved', type: 'success' });
+            },
+            preview: async function () {
+                this.closePreview();
+                this.isPreviewShown = true;
+                this.isPreviewing = true;
+                const
+                    { draft } = this,
+                    images = Object.fromEntries(
+                        (
+                            await Promise.all(
+                                IMAGE_FIELDS.map(async ({ kind }) => {
+                                    const { file, isReset } = draft.images[kind];
+                                    return [
+                                        kind,
+                                        file ? { data: await readFileAsBase64(file) }
+                                        : isReset ? { isReset }
+                                                  : undefined
+                                    ];
+                                })
+                            )
+                        ).filter(([, change]) => change)
+                    ),
+                    [{ value: response, reason }] = await Promise.allSettled([
+                        this.apiClient.post(
+                            '/styles/preview',
+                            {
+                                id: draft.id,
+                                ...getDraftFields(draft),
+                                images
+                            },
+                            { responseType: 'blob' }
+                        )
+                    ]);
+                this.isPreviewing = false;
+                if(reason){
+                    this.isPreviewShown = false;
+                    // Error responses are blobs too since the request asks for a blob
+                    return emitter.emit('toast', {
+                        body: reason.response?.data instanceof Blob
+                            ? await reason.response.data.text().then(text => JSON.parse(text).message).catch(() => getErrorMessage(reason))
+                            : getErrorMessage(reason),
+                        type: 'danger'
+                    });
+                }
+                this.previewUrl = URL.createObjectURL(response.data);
+            },
+            closePreview: function () {
+                this.isPreviewShown = false;
+                if(this.previewUrl) URL.revokeObjectURL(this.previewUrl);
+                this.previewUrl = undefined;
+            },
+            deleteStyle: async function () {
+                this.isSaving = true;
+                const { id } = this.draft;
+                await this.apiClient.delete(`/styles/${id}`);
+                this.onStyleDeleted(id);
+                await this.loadStyles();
+                await this.select(this.isInUse('default') ? 'default' : this.item.styleId);
+                this.isSaving = false;
+                emitter.emit('toast', { body: 'Style deleted', type: 'success' });
+            },
+            useStyle: async function (styleId) {
+                await this.setItemStyleId(styleId);
+                emitter.emit('toast', {
+                    body: styleId ? 'Style applied to this item' : 'Default style applied to this item',
+                    type: 'success'
+                });
+            }
+        },
+        mounted: async function () {
+            await Promise.all([
+                this.loadStyles(),
+                ...IMAGE_FIELDS.map(async ({ kind }) => {
+                    this.defaultImageUrls[kind] = await this.fetchImageUrl('default', kind);
+                })
+            ]);
+            this.isLoading = false;
+            await this.select(this.isInUse('default') ? 'default' : this.item.styleId);
+        },
+        beforeUnmount: function () {
+            this.revokeUrls();
+            for(const url of Object.values(this.defaultImageUrls))
+                URL.revokeObjectURL(url);
+        },
+        //language=Vue
+        template: `
+            <div
+                class="StylePopup modal"
+                aria-modal="true"
+                role="dialog"
+            ><div
+                class="modal-dialog modal-xl"
+            ><div
+                class="modal-content"
+            >
+                <div class="modal-header">
+                    <h5
+                        class="modal-title"
+                    >Wheel styles for item #{{ item.id.slice(-5) }}</h5>
+                    <button
+                        class="btn-close"
+                        aria-label="Close"
+                        type="button"
+                        @click="requestClose"
+                    ></button>
+                </div>
+                <div class="modal-body">
+                    <p
+                        v-if="isLoading"
+                        class="StylePopup__loading"
+                    ><i
+                        class="spinner-border"
+                    ></i></p>
+                    <div
+                        v-else
+                        class="StylePopup__body"
+                    >
+                        <nav
+                            class="StylePopup__list"
+                        >
+                            <button
+                                class="btn btn-primary"
+                                type="button"
+                                :disabled="isSaving"
+                                @click="requestNew"
+                            ><i
+                                class="ph ph-plus"
+                            ></i> New</button>
+                            <div
+                                class="StylePopup__list__items list-group"
+                            >
+                                <button
+                                    class="StylePopup__list__item list-group-item list-group-item-action"
+                                    :class="{ active: selectedId === 'default' }"
+                                    type="button"
+                                    :disabled="isSaving"
+                                    @click="requestSelect('default')"
+                                >
+                                    <span>Default</span>
+                                    <span
+                                        v-if="isInUse('default')"
+                                        class="badge text-bg-success"
+                                    >In use</span>
+                                </button>
+                                <button
+                                    v-for="style in styles"
+                                    :key="style.id"
+                                    class="StylePopup__list__item list-group-item list-group-item-action"
+                                    :class="{ active: selectedId === style.id }"
+                                    type="button"
+                                    :disabled="isSaving"
+                                    @click="requestSelect(style.id)"
+                                >
+                                    <span
+                                        class="StylePopup__list__item__name"
+                                    >{{ style.name }}</span>
+                                    <span
+                                        v-if="isInUse(style.id)"
+                                        class="badge text-bg-success"
+                                    >In use</span>
+                                </button>
+                                <button
+                                    v-if="selectedId === 'new'"
+                                    class="StylePopup__list__item list-group-item list-group-item-action active"
+                                    type="button"
+                                >
+                                    <span
+                                        class="StylePopup__list__item__name"
+                                    >{{ draft.name || 'New style' }}</span>
+                                </button>
+                            </div>
+                        </nav>
+                        <section
+                            class="StylePopup__editor"
+                        >
+                            <p
+                                v-if="!selectedId"
+                                class="text-body-secondary"
+                            >Select a style or create a new one.</p>
+                            <template
+                                v-else-if="selectedId === 'default'"
+                            >
+                                <div
+                                    class="StylePopup__editor__header"
+                                >
+                                    <h6>Default</h6>
+                                    <button
+                                        class="btn btn-sm"
+                                        :class="isInUse('default') ? 'btn-success' : 'btn-primary'"
+                                        type="button"
+                                        :disabled="isInUse('default')"
+                                        @click="useStyle(null)"
+                                    >{{ isInUse('default') ? 'In use' : 'Use for this item' }}</button>
+                                </div>
+                                <p>The built-in brown wheel on a black background. It cannot be edited.</p>
+                            </template>
+                            <form
+                                v-else
+                                style="display: contents"
+                                @submit.prevent="save"
+                            ><fieldset
+                                style="display: contents"
+                                :disabled="isSaving"
+                            >
+                                <div
+                                    class="StylePopup__editor__header"
+                                >
+                                    <h6>{{ draft.id ? 'Editing style' : 'Creating new style' }}</h6>
+                                    <button
+                                        v-if="draft.id"
+                                        class="btn btn-sm"
+                                        :class="isInUse(draft.id) ? 'btn-success' : 'btn-primary'"
+                                        type="button"
+                                        :disabled="isInUse(draft.id)"
+                                        @click="useStyle(draft.id)"
+                                    >{{ isInUse(draft.id) ? 'In use' : 'Use for this item' }}</button>
+                                </div>
+                                <label style="display: contents">
+                                    <span>Name</span>
+                                    <input
+                                        class="form-control"
+                                        required
+                                        maxlength="50"
+                                        placeholder="Spingiving 2026"
+                                        v-model="draft.name"
+                                    >
+                                </label>
+                                <span>Wedge colors</span>
+                                <div
+                                    class="StylePopup__colors"
+                                >
+                                    <div
+                                        v-for="(color, index) in draft.colors"
+                                        :key="index"
+                                        class="StylePopup__colors__color"
+                                    >
+                                        <input
+                                            class="form-control form-control-color"
+                                            type="color"
+                                            :aria-label="'Color ' + (index + 1)"
+                                            v-model="draft.colors[index]"
+                                        >
+                                        <button
+                                            class="btn btn-sm btn-secondary"
+                                            type="button"
+                                            aria-label="Remove color"
+                                            :disabled="draft.colors.length === 1"
+                                            @click="removeColor(index)"
+                                        ><i
+                                            class="ph ph-x"
+                                        ></i></button>
+                                    </div>
+                                    <button
+                                        class="btn btn-sm btn-secondary"
+                                        type="button"
+                                        :disabled="draft.colors.length >= maxColors"
+                                        @click="addColor"
+                                    ><i
+                                        class="ph ph-plus"
+                                    ></i> Add color</button>
+                                </div>
+                                <small
+                                    class="text-body-secondary"
+                                >Wedges use these colors in order, then start over.</small>
+                                <label style="display: contents">
+                                    <span>Background color</span>
+                                    <input
+                                        class="StylePopup__backgroundColor form-control form-control-color"
+                                        type="color"
+                                        v-model="draft.backgroundColor"
+                                    >
+                                </label>
+                                <label style="display: contents">
+                                    <span>Footer text</span>
+                                    <input
+                                        class="form-control"
+                                        maxlength="100"
+                                        placeholder="Leave empty to hide the footer"
+                                        v-model="draft.footerText"
+                                    >
+                                </label>
+                                <div
+                                    class="StylePopup__images"
+                                >
+                                    <div
+                                        v-for="{ kind, label, hint } in imageFields"
+                                        :key="kind"
+                                        class="StylePopup__image"
+                                    >
+                                        <span>{{ label }}</span>
+                                        <div
+                                            class="StylePopup__image__preview"
+                                        >
+                                            <img
+                                                v-if="draft.images[kind].url || defaultImageUrls[kind]"
+                                                :src="draft.images[kind].url || defaultImageUrls[kind]"
+                                                :alt="label"
+                                            >
+                                        </div>
+                                        <small
+                                            class="text-body-secondary"
+                                        >{{ draft.images[kind].url ? 'Custom image' : 'Default image' }}</small>
+                                        <div
+                                            class="StylePopup__image__actions"
+                                        >
+                                            <label
+                                                class="btn btn-sm btn-secondary"
+                                            >
+                                                <i
+                                                    class="ph ph-upload-simple"
+                                                ></i> Upload
+                                                <input
+                                                    type="file"
+                                                    hidden
+                                                    :accept="acceptedImageTypes"
+                                                    @change="onFileChange(kind, $event)"
+                                                >
+                                            </label>
+                                            <button
+                                                class="btn btn-sm btn-secondary"
+                                                type="button"
+                                                :disabled="!draft.images[kind].url"
+                                                @click="resetImage(kind)"
+                                            >Reset</button>
+                                        </div>
+                                        <small
+                                            class="text-body-secondary"
+                                        >{{ hint }}</small>
+                                    </div>
+                                </div>
+                                <div
+                                    v-if="isDeletionConfirmationShown"
+                                    class="StylePopup__editor__footer"
+                                >
+                                    <span
+                                        class="StylePopup__editor__footer__message"
+                                    >Delete this style? Items using it go back to the default style.</span>
+                                    <button
+                                        class="btn btn-secondary"
+                                        type="button"
+                                        @click="isDeletionConfirmationShown = false"
+                                    >No, cancel</button>
+                                    <button
+                                        class="btn btn-danger"
+                                        type="button"
+                                        @click="deleteStyle"
+                                    >Yes, delete</button>
+                                </div>
+                                <div
+                                    v-else
+                                    class="StylePopup__editor__footer"
+                                >
+                                    <button
+                                        v-if="draft.id"
+                                        class="btn btn-danger"
+                                        type="button"
+                                        aria-label="Delete"
+                                        @click="isDeletionConfirmationShown = true"
+                                    ><i
+                                        class="ph ph-trash"
+                                    ></i></button>
+                                    <span
+                                        class="StylePopup__editor__footer__message"
+                                    ></span>
+                                    <button
+                                        class="btn btn-secondary"
+                                        type="button"
+                                        title="Previews the style as currently edited"
+                                        :disabled="isPreviewing"
+                                        @click="preview"
+                                    >
+                                        <i
+                                            v-if="isPreviewing"
+                                            class="spinner-border spinner-border-sm"
+                                        ></i>
+                                        <template v-else>Preview</template>
+                                    </button>
+                                    <button
+                                        class="btn btn-primary"
+                                        type="submit"
+                                    >Save</button>
+                                </div>
+                            </fieldset></form>
+                        </section>
+                    </div>
+                </div>
+            </div></div>
+                <div
+                    v-if="isPreviewShown"
+                    class="StylePopup__nested StylePopup__nested--preview modal"
+                    aria-modal="true"
+                    role="dialog"
+                ><div
+                    class="modal-dialog modal-dialog-centered"
+                ><div
+                    class="modal-content"
+                >
+                    <div class="modal-header">
+                        <h5
+                            class="modal-title"
+                        >Preview</h5>
+                        <button
+                            class="btn-close"
+                            aria-label="Close"
+                            type="button"
+                            @click="closePreview"
+                        ></button>
+                    </div>
+                    <div
+                        class="StylePopup__preview modal-body"
+                    >
+                        <i
+                            v-if="isPreviewing"
+                            class="spinner-border"
+                        ></i>
+                        <img
+                            v-else-if="previewUrl"
+                            :src="previewUrl"
+                            alt="Wheel preview"
+                        >
+                    </div>
+                </div></div></div>
+                <div
+                    v-if="pendingAction"
+                    class="StylePopup__nested modal"
+                    aria-modal="true"
+                    role="dialog"
+                ><div
+                    class="modal-dialog modal-dialog-centered"
+                ><div
+                    class="modal-content"
+                >
+                    <div class="modal-header">
+                        <h5
+                            class="modal-title"
+                        >Unsaved changes</h5>
+                    </div>
+                    <div class="modal-body">
+                        <p
+                            style="margin: 0"
+                        >This style has unsaved changes. Discard them?</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button
+                            class="btn btn-secondary"
+                            type="button"
+                            @click="pendingAction = undefined"
+                        >Keep editing</button>
+                        <button
+                            class="btn btn-danger"
+                            type="button"
+                            @click="confirmPendingAction"
+                        >Discard changes</button>
+                    </div>
+                </div></div></div>
+            </div>
+        `
+    }),
     Main = defineComponent({
         components: {
-            EditItem
+            EditItem,
+            StylePopup
         },
         data: () => ({
             isLoading: true,
             schedule: [],
             itemToBeDeleted: undefined,
-            editingItem: undefined
+            editingItem: undefined,
+            styleItemId: undefined
         }),
         computed: {
             emitter: () => emitter,
             humanize: () => humanize,
-            dayjs: () => dayjs
+            dayjs: () => dayjs,
+            styleItem: function () {
+                return this.schedule.find(item => item.id === this.styleItemId);
+            }
         },
         methods: {
             reloadSchedule: async function(){
@@ -518,6 +1223,15 @@ const
                     }
                 );
                 await this.reloadSchedule();
+            },
+            setItemStyleId: async function (styleId) {
+                await this.apiClient.patch(`/schedule/${this.styleItemId}`, { styleId });
+                this.styleItem.styleId = styleId;
+            },
+            onStyleDeleted: function (styleId) {
+                for(const item of this.schedule)
+                    if(item.styleId === styleId)
+                        item.styleId = null;
             },
             closeItemEdit: async function(editedData){
                 if(editedData){
@@ -607,6 +1321,13 @@ const
                                         ></i></button>
                                         <button
                                             class="btn btn-secondary"
+                                            aria-label="Wheel style"
+                                            @click="styleItemId = item.id"
+                                        ><i
+                                            class="ph ph-palette"
+                                        ></i></button>
+                                        <button
+                                            class="btn btn-secondary"
                                             aria-label="Edit"
                                             @click="editingItem = item"
                                         ><i
@@ -662,6 +1383,13 @@ const
                     :item="editingItem"
                     :cancel="() => closeItemEdit()"
                     :save="closeItemEdit"
+                />
+                <StylePopup
+                    v-if="styleItem"
+                    :item="styleItem"
+                    :close="() => styleItemId = undefined"
+                    :set-item-style-id="setItemStyleId"
+                    :on-style-deleted="onStyleDeleted"
                 />
             </main>
         `

@@ -220,13 +220,13 @@ module.exports.createGIF = async (data) => {
     let i = 0;
     while (rotationTotal > rotation) {
         i += 1;
-        console.log(
+        /*console.log(
             `Frame ${i}`.padEnd(10),
             "|",
             `Angle: ${rotationAngleInDegree}`.padEnd(27),
             "|",
             `Angle Inc: ${rotationAngleIncreaseInDegree}`
-        );
+        );*/
 
         await drawWheel(rotationAngleInDegree);
         if (rotation === 0) encoder.setDelay(3000);

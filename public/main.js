@@ -581,11 +581,19 @@ const
                 this.styles = (await this.apiClient('/styles')).data;
             },
             fetchImageUrl: async function (styleId, kind) {
-                const { data } = await this.apiClient.get(
-                    `/styles/${styleId}/images/${kind}`,
-                    { responseType: 'blob' }
-                );
-                return URL.createObjectURL(data);
+                const [{ value: response }] = await Promise.allSettled([
+                    this.apiClient.get(
+                        `/styles/${styleId}/images/${kind}`,
+                        { responseType: 'blob' }
+                    )
+                ]);
+                return response?.data instanceof Blob ? URL.createObjectURL(response.data) : undefined;
+            },
+            loadImageUrl: async function (styleId, { kind, label }) {
+                const url = await this.fetchImageUrl(styleId, kind);
+                if(!url)
+                    emitter.emit('toast', { body: `Could not load the ${label.toLowerCase()} image` });
+                return url;
             },
             revokeUrls: function () {
                 for(const { url } of Object.values(this.draft?.images ?? {}))
@@ -626,11 +634,11 @@ const
                 await Promise.all(
                     IMAGE_FIELDS
                         .filter(({ kind }) => draft.images[kind].isStored)
-                        .map(async ({ kind }) => {
-                            const url = await this.fetchImageUrl(draft.id, kind);
+                        .map(async field => {
+                            const url = await this.loadImageUrl(draft.id, field);
                             if(this.draft === draft)
-                                draft.images[kind].url = url;
-                            else
+                                draft.images[field.kind].url = url;
+                            else if(url)
                                 URL.revokeObjectURL(url);
                         })
                 );
@@ -761,6 +769,10 @@ const
                         type: 'danger'
                     });
                 }
+                if(!(response.data instanceof Blob)){
+                    this.isPreviewShown = false;
+                    return emitter.emit('toast', { body: 'The preview could not be loaded, try again', type: 'danger' });
+                }
                 this.previewUrl = URL.createObjectURL(response.data);
             },
             closePreview: function () {
@@ -787,19 +799,19 @@ const
             }
         },
         mounted: async function () {
+            await this.loadStyles();
+            this.isLoading = false;
             await Promise.all([
-                this.loadStyles(),
-                ...IMAGE_FIELDS.map(async ({ kind }) => {
-                    this.defaultImageUrls[kind] = await this.fetchImageUrl('default', kind);
+                this.select(this.isInUse('default') ? 'default' : this.item.styleId),
+                ...IMAGE_FIELDS.map(async field => {
+                    this.defaultImageUrls[field.kind] = await this.loadImageUrl('default', field);
                 })
             ]);
-            this.isLoading = false;
-            await this.select(this.isInUse('default') ? 'default' : this.item.styleId);
         },
         beforeUnmount: function () {
             this.revokeUrls();
             for(const url of Object.values(this.defaultImageUrls))
-                URL.revokeObjectURL(url);
+                if(url) URL.revokeObjectURL(url);
         },
         //language=Vue
         template: `

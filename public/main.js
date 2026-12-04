@@ -581,19 +581,36 @@ const
                 this.styles = (await this.apiClient('/styles')).data;
             },
             fetchImageUrl: async function (styleId, kind) {
-                const [{ value: response }] = await Promise.allSettled([
-                    this.apiClient.get(
-                        `/styles/${styleId}/images/${kind}`,
-                        { responseType: 'blob' }
-                    )
-                ]);
-                return response?.data instanceof Blob ? URL.createObjectURL(response.data) : undefined;
+                for(let attempt = 1; attempt <= 3; attempt++){
+                    const [{ value: response }] = await Promise.allSettled([
+                        this.apiClient.get(
+                            `/styles/${styleId}/images/${kind}`,
+                            { responseType: 'blob' }
+                        )
+                    ]);
+                    if(response?.data instanceof Blob)
+                        return URL.createObjectURL(response.data);
+                    if(attempt < 3)
+                        await new Promise(resolve => setTimeout(resolve, attempt * 500));
+                }
+                return null;
             },
-            loadImageUrl: async function (styleId, { kind, label }) {
-                const url = await this.fetchImageUrl(styleId, kind);
-                if(!url)
-                    emitter.emit('toast', { body: `Could not load the ${label.toLowerCase()} image` });
-                return url;
+            loadDefaultImages: async function () {
+                await Promise.all(
+                    IMAGE_FIELDS
+                        .filter(({ kind }) => !(kind in this.defaultImageUrls) || this.defaultImageUrls[kind] === null)
+                        .map(async ({ kind }) => {
+                            this.defaultImageUrls[kind] = undefined;
+                            this.defaultImageUrls[kind] = await this.fetchImageUrl('default', kind);
+                        })
+                );
+            },
+            hasCustomImage: function (kind) {
+                const { file, isStored, isReset } = this.draft.images[kind];
+                return !!file || isStored && !isReset;
+            },
+            getImageUrl: function (kind) {
+                return this.hasCustomImage(kind) ? this.draft.images[kind].url : this.defaultImageUrls[kind];
             },
             revokeUrls: function () {
                 for(const { url } of Object.values(this.draft?.images ?? {}))
@@ -630,17 +647,18 @@ const
                 const { draft } = this;
                 this.draftSnapshot = draft && JSON.stringify(getDraftFields(draft));
                 if(!draft) return;
-                await Promise.all(
-                    IMAGE_FIELDS
+                await Promise.all([
+                    this.loadDefaultImages(),
+                    ...IMAGE_FIELDS
                         .filter(({ kind }) => draft.images[kind].isStored)
-                        .map(async field => {
-                            const url = await this.loadImageUrl(draft.id, field);
+                        .map(async ({ kind }) => {
+                            const url = await this.fetchImageUrl(draft.id, kind);
                             if(this.draft === draft)
-                                draft.images[field.kind].url = url;
+                                draft.images[kind].url = url;
                             else if(url)
                                 URL.revokeObjectURL(url);
                         })
-                );
+                ]);
             },
             startNew: function () {
                 this.revokeUrls();
@@ -648,6 +666,7 @@ const
                 this.selectedId = 'new';
                 this.draft = createStyleDraft();
                 this.draftSnapshot = JSON.stringify(getDraftFields(this.draft));
+                this.loadDefaultImages();
             },
             onFileChange: function (kind, event) {
                 const [file] = event.target.files;
@@ -798,12 +817,7 @@ const
         mounted: async function () {
             await this.loadStyles();
             this.isLoading = false;
-            await Promise.all([
-                this.select(this.isInUse('default') ? 'default' : this.item.styleId),
-                ...IMAGE_FIELDS.map(async field => {
-                    this.defaultImageUrls[field.kind] = await this.loadImageUrl('default', field);
-                })
-            ]);
+            await this.select(this.isInUse('default') ? 'default' : this.item.styleId);
         },
         beforeUnmount: function () {
             this.revokeUrls();
@@ -1020,14 +1034,18 @@ const
                                             class="StylePopup__image__preview"
                                         >
                                             <img
-                                                v-if="draft.images[kind].url || defaultImageUrls[kind]"
-                                                :src="draft.images[kind].url || defaultImageUrls[kind]"
+                                                v-if="getImageUrl(kind)"
+                                                :src="getImageUrl(kind)"
                                                 :alt="label"
                                             >
+                                            <small
+                                                v-else-if="getImageUrl(kind) === null"
+                                                class="text-body-secondary"
+                                            >Preview unavailable</small>
                                         </div>
                                         <small
                                             class="text-body-secondary"
-                                        >{{ draft.images[kind].url ? 'Custom image' : 'Default image' }}</small>
+                                        >{{ hasCustomImage(kind) ? 'Custom image' : 'Default image' }}</small>
                                         <div
                                             class="StylePopup__image__actions"
                                         >
@@ -1047,7 +1065,7 @@ const
                                             <button
                                                 class="btn btn-sm btn-secondary"
                                                 type="button"
-                                                :disabled="!draft.images[kind].url"
+                                                :disabled="!hasCustomImage(kind)"
                                                 @click="resetImage(kind)"
                                             >Reset</button>
                                         </div>

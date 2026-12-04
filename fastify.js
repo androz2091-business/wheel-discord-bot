@@ -193,7 +193,6 @@ export const initFastify = async ({
             reply.code(204).send();
         }
     );
-    // Renders a style as it is being edited, nothing is saved. New images are sent as base64 in the body.
     fastify.post(
         '/api/styles/preview',
         {
@@ -211,7 +210,6 @@ export const initFastify = async ({
                     ...pickStyleFields(request.body),
                     id: Bun.randomUUIDv7()
                 },
-                // The name does not matter for a preview
                 [{ value: validatedDraft, reason }] = await Promise.allSettled([
                     styleSchema.validateAsync({ ...draft, name: draft.name || 'Preview' })
                 ]);
@@ -259,7 +257,6 @@ export const initFastify = async ({
             const [{ reason }] = await Promise.allSettled([saveImage(id, kind, request.body)]);
             if(reason)
                 return reply.code(400).send({ message: 'Invalid or unsupported image' });
-            // The data is read again since it may have changed while the image was being saved
             const
                 { styles } = getData(),
                 style = styles.find(style => style.id === id);

@@ -22,7 +22,6 @@ export const
         backgroundColor: '#000000',
         footerText: 'mydiscordchat.com'
     },
-    // Each kind is stored as `styles/<styleId>/<kind>.png`, flagged on the style by `flag`
     IMAGE_KINDS = {
         centerIcon: {
             flag: 'hasCenterIcon',
@@ -84,7 +83,6 @@ export const
         const
             { maxSize, isFixedSize } = IMAGE_KINDS[kind],
             image = await loadImage(buffer),
-            // The wheel stretches images into square boxes, so pad them to a square instead of distorting them
             size = isFixedSize ? maxSize : Math.min(maxSize, Math.max(image.width, image.height)),
             canvas = createCanvas(size, size),
             ctx = canvas.getContext('2d'),
@@ -113,7 +111,6 @@ export const
         kind
     ) => rm(getImagePath(styleId, kind), { force: true }),
     deleteStyleFiles = styleId => rm(joinPath(STYLES_DIR, styleId), { recursive: true, force: true }),
-    // Converts a stored style into the parameters `createGIF` expects, missing fields fall back to the defaults
     getRenderStyle = style => style && {
         colors: style.colors,
         backgroundColor: style.backgroundColor,
@@ -125,8 +122,6 @@ export const
                 .map(([kind]) => [`${kind}Source`, getImagePath(style.id, kind)])
         )
     },
-    // Same as `getRenderStyle` for a style being edited, `images` holds the pending changes by kind:
-    // `{ data }` is a new base64 image, `{ isReset }` goes back to the default, no entry keeps the stored image
     getDraftRenderStyle = async (
         draft,
         storedStyle,

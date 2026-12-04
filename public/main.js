@@ -600,7 +600,6 @@ const
                     if(url) URL.revokeObjectURL(url);
                 this.closePreview();
             },
-            // Runs the action right away, or after the user agrees to discard the unsaved changes
             guard: function (action) {
                 if(this.isDirty)
                     this.pendingAction = action;
@@ -703,7 +702,6 @@ const
                 const
                     styleId = response.data.id,
                     imageErrors = [];
-                // Images are sent one after the other, the server updates the style's image flags on each request
                 for(const { kind, label } of IMAGE_FIELDS){
                     const image = draft.images[kind];
                     const [{ reason }] = await Promise.allSettled([
@@ -761,7 +759,6 @@ const
                 this.isPreviewing = false;
                 if(reason){
                     this.isPreviewShown = false;
-                    // Error responses are blobs too since the request asks for a blob
                     return emitter.emit('toast', {
                         body: reason.response?.data instanceof Blob
                             ? await reason.response.data.text().then(text => JSON.parse(text).message).catch(() => getErrorMessage(reason))

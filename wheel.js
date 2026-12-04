@@ -19,7 +19,6 @@ const
     DEFAULT_POINTER_PATH = join(__dirname, 'assets', 'pointer.png'),
     DEFAULT_INITIAL_FRAME_PATH = join(__dirname, 'assets', 'first-frame.png');
 
-// Image sources can be file paths or buffers
 const createClickImage = async (
     initialFrameSource = DEFAULT_INITIAL_FRAME_PATH,
     backgroundColor = '#000000'
@@ -183,7 +182,6 @@ module.exports.createGIF = async (
 
     const drawWheel = async (angleInDegree, i) => {
 
-        // Repaint the background, otherwise anti-aliased edges outside the wheel (footer, pointer) build up on every frame
         ctx.fillStyle = backgroundColor;
         ctx.fillRect(0, 0, 500, 500);
 
@@ -208,7 +206,6 @@ module.exports.createGIF = async (
         ctx.arc(centerX, centerY, 50, 0, 2 * Math.PI, false);
         ctx.stroke();
 
-        // write text at bottom right, shrinking it until it fits
         if (footerText) {
             ctx.font = '20px PoppinsReg';
             ctx.fillStyle = "white";

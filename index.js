@@ -538,8 +538,9 @@ console.log('I am ready!');
             hasInterval && hasBeenRun && now.isBefore(lastRunStartDate.add(runDuration).add(interval)) // interval not elapsed
         ) continue;
         isDataUpdated = true;
+        const message = await client.channels.cache.get(process.env.DISCORD_CHANNEL_ID).send(item.messageContent);
         item.lastRunStartTimestamp = now.valueOf();
-        item.lastRunMessageId = (await client.channels.cache.get(process.env.DISCORD_CHANNEL_ID).send(item.messageContent)).id;
+        item.lastRunMessageId = message.id;
     }
     if(isDataUpdated)
         await setData();
@@ -563,8 +564,9 @@ if(process.env.FASTIFY_PORT && process.env.FASTIFY_API_KEY){
         runItem: async id => {
             const item = data.schedule.find(item => item.id === id);
             if(!item) return false;
+            const message = await client.channels.cache.get(process.env.DISCORD_CHANNEL_ID).send(item.messageContent);
             item.lastRunStartTimestamp = dayjs().valueOf();
-            item.lastRunMessageId = (await client.channels.cache.get(process.env.DISCORD_CHANNEL_ID).send(item.messageContent)).id;
+            item.lastRunMessageId = message.id;
             await setData();
             return true;
         }
